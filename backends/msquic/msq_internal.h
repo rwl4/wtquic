@@ -834,6 +834,7 @@ struct wtq_msquic_listener {
         const char *proto_ptr[WTQ_MSQ_MAX_PROTOS];
         size_t proto_count;
         bool require;
+        bool accept_without_offer;
         uint32_t origin_policy;
         const char *origin_ptr[WTQ_CONN_MAX_ORIGINS];
         size_t origin_count;

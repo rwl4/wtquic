@@ -106,6 +106,10 @@ static wtq_result_t copy_paths(struct wtq_msquic_listener *l,
             p->allowed_origins = NULL;
             p->allowed_origin_count = 0;
         }
+        if (!wtq_cfg_has(declared_size,
+                         offsetof(wtq_serve_config_t, accept_without_offer),
+                         sizeof(p->accept_without_offer)))
+            p->accept_without_offer = false;
         if (p->path == NULL ||
             (p->subprotocol_count > 0 && p->subprotocols == NULL))
             return WTQ_ERR_INVALID_ARG;
@@ -158,6 +162,7 @@ static wtq_result_t copy_paths(struct wtq_msquic_listener *l,
         }
         l->paths[i].proto_count = p->subprotocol_count;
         l->paths[i].require = p->require_subprotocol;
+        l->paths[i].accept_without_offer = p->accept_without_offer;
         l->paths[i].origin_policy = p->origin_policy;
         l->paths[i].origin_count = p->allowed_origin_count;
         for (size_t j = 0; j < p->allowed_origin_count; j++) {
@@ -182,6 +187,7 @@ static void build_serve(const struct wtq_msquic_listener *l,
         out[i].subprotocols = l->paths[i].proto_ptr;
         out[i].subprotocol_count = l->paths[i].proto_count;
         out[i].require_subprotocol = l->paths[i].require;
+        out[i].accept_without_offer = l->paths[i].accept_without_offer;
         out[i].origin_policy = l->paths[i].origin_policy;
         out[i].allowed_origins = l->paths[i].origin_count > 0
                                      ? l->paths[i].origin_ptr
@@ -435,10 +441,21 @@ wtq_result_t wtq_msquic_listener_start(wtq_msquic_env_t *env,
         cfg_in->struct_size,
         offsetof(wtq_msquic_listener_cfg_t, path_stride),
         sizeof(cfg.path_stride));
-    if (!path_stride_present)
+    if (!path_stride_present) {
         cfg.path_stride = sizeof(wtq_serve_config_v1_t);
-    else if (cfg.path_stride == 0)
-        cfg.path_stride = sizeof(wtq_serve_config_t);
+    } else if (cfg.path_stride == 0) {
+        /* Zero is "the caller's current element size". A caller built
+         * before the v3 tail stamps at most the v2 size into its elements
+         * and packs them at that size, so its arrays keep the v2 stride; a
+         * current caller stamps the current size. An empty table has no
+         * element to read; copy_paths rejects it. */
+        uint32_t first_size = 0;
+        if (cfg.paths != NULL && cfg.path_count > 0)
+            memcpy(&first_size, cfg.paths, sizeof(first_size));
+        cfg.path_stride = first_size <= sizeof(wtq_serve_config_v2_t)
+                              ? sizeof(wtq_serve_config_v2_t)
+                              : sizeof(wtq_serve_config_t);
+    }
     if (!wtq_cfg_has(cfg_in->struct_size,
                      offsetof(wtq_msquic_listener_cfg_t, max_local_streams),
                      sizeof(cfg.max_local_streams)))

@@ -283,7 +283,8 @@ static void establish_server(rig_t *r, int *fp)
     int failures = 0;
 
     rig_up(r, WTQ_PERSPECTIVE_SERVER, fp);
-    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, false, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, false, 0, NULL, 0,
+                                   false };
     WTQ_TEST_CHECK(wtq_conn_server_set_paths(r->conn, &path, 1) ==
                    WTQ_OK);
     deliver_peer_settings(r, fp);
@@ -1341,7 +1342,8 @@ static void test_conn_lost_server(int *fp)
         rig_t r;
 
         rig_up(&r, WTQ_PERSPECTIVE_SERVER, fp);
-        wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, false, 0, NULL, 0 };
+        wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, false, 0, NULL, 0,
+                                       false };
         WTQ_TEST_CHECK(wtq_conn_server_set_paths(r.conn, &path, 1) ==
                        WTQ_OK);
         if (parked) {

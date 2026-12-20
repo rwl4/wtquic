@@ -757,7 +757,8 @@ static void server_paths_up(rig_t *r, bool require, int *fp)
     int failures = 0;
 
     rig_up(r, WTQ_PERSPECTIVE_SERVER, fp);
-    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, require, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, require, 0, NULL, 0,
+                                   false };
     WTQ_TEST_CHECK(wtq_conn_server_set_paths(r->conn, &path, 1) ==
                    WTQ_OK);
     *fp += failures;
@@ -1058,7 +1059,8 @@ static void server_up_profile(rig_t *r, int profile, bool require, int *fp)
     WTQ_TEST_CHECK(wtq_conn_create(&cfg, &r->drv, fake_driver_ops(),
                                    &r->conn) == WTQ_OK);
     WTQ_TEST_CHECK(wtq_conn_start(r->conn, 1000) == WTQ_OK);
-    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, require, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, require, 0, NULL, 0,
+                                   false };
     WTQ_TEST_CHECK(wtq_conn_server_set_paths(r->conn, &path, 1) == WTQ_OK);
     *fp += failures;
 }
@@ -1088,7 +1090,8 @@ static void server_up_profile_set(rig_t *r, wtq_h3_wt_profile_set_t set,
     WTQ_TEST_CHECK(wtq_conn_create(&cfg, &r->drv, fake_driver_ops(),
                                    &r->conn) == WTQ_OK);
     WTQ_TEST_CHECK(wtq_conn_start(r->conn, 1000) == WTQ_OK);
-    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, require, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, require, 0, NULL, 0,
+                                   false };
     WTQ_TEST_CHECK(wtq_conn_server_set_paths(r->conn, &path, 1) == WTQ_OK);
     *fp += failures;
 }
@@ -2903,6 +2906,90 @@ static void test_server_no_overlap(int *fp)
     *fp += failures;
 }
 
+/* A request that offers nothing (no WT-Available-Protocols). A path that
+ * requires a subprotocol refuses it unless the path accepts it unselected;
+ * accepting it never relaxes the refusal of an offer with no overlap, and a
+ * path that does not require a subprotocol accepts it either way. */
+static void test_server_without_offer(int *fp)
+{
+    int failures = 0;
+    static const char *const OTHER[] = { "chat" };
+    static const char *const D18[] = { "moqt-18" };
+    static const struct {
+        bool require;
+        bool accept_without_offer;
+        const char *const *offer;
+        size_t noffer;
+        uint16_t status;
+        const char *selected; /* NULL: no WT-Protocol in the response */
+    } cases[] = {
+        { true, false, NULL, 0, 400, NULL },
+        { true, true, NULL, 0, 200, NULL },
+        { true, true, OTHER, 1, 400, NULL },
+        { true, true, D18, 1, 200, "moqt-18" },
+        { false, false, NULL, 0, 200, NULL },
+        { false, true, NULL, 0, 200, NULL },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        rig_t r;
+        uint8_t req[512];
+        size_t qlen = build_request(req, sizeof(req), "/moq", cases[i].offer,
+                                    cases[i].noffer);
+        WTQ_TEST_CHECK(qlen > 0);
+
+        rig_up(&r, WTQ_PERSPECTIVE_SERVER, fp);
+        wtq_server_path_cfg_t path = {
+            .path = "/moq",
+            .protocols = SUPPORTED,
+            .protocol_count = 2,
+            .require_protocol = cases[i].require,
+            .accept_without_offer = cases[i].accept_without_offer,
+        };
+        WTQ_TEST_CHECK(wtq_conn_server_set_paths(r.conn, &path, 1) ==
+                       WTQ_OK);
+        deliver_peer_settings(&r, fp);
+        struct wtq_dstream *ds = feed_request(&r, 0, req, qlen, 9, fp);
+
+        expect_response_status(ds, cases[i].status, fp);
+        const bool ok = cases[i].status == 200;
+        WTQ_TEST_CHECK_EQ_INT(r.app.established_events, ok ? 1 : 0);
+        WTQ_TEST_CHECK(wtq_conn_session_established(r.conn) == ok);
+        WTQ_TEST_CHECK(!wtq_conn_is_closed(r.conn));
+
+        wtq_h3_frame_t hdr;
+        wtq_connect_resp_t resp;
+        char scratch[512];
+        wtq_connect_opts_t opts = { false, false };
+        WTQ_TEST_CHECK(ds != NULL &&
+                       wtq_h3_frame_decode_header(ds->bytes, ds->len,
+                                                  &hdr) == 0);
+        if (ds != NULL &&
+            wtq_h3_frame_decode_header(ds->bytes, ds->len, &hdr) == 0 &&
+            wtq_connect_decode_response(ds->bytes + hdr.header_len,
+                                        (size_t)hdr.length, &opts, &resp,
+                                        scratch, sizeof(scratch)) ==
+                WTQ_CONNECT_OK) {
+            const char *want = cases[i].selected;
+            WTQ_TEST_CHECK(resp.has_protocol == (want != NULL));
+            if (want != NULL && resp.has_protocol) {
+                WTQ_TEST_CHECK_EQ_SIZE(resp.protocol.len, strlen(want));
+                WTQ_TEST_CHECK(memcmp(resp.protocol.data, want,
+                                      strlen(want)) == 0);
+            }
+        } else {
+            WTQ_TEST_CHECK(false);
+        }
+        if (ok) {
+            const size_t want_len =
+                cases[i].selected ? strlen(cases[i].selected) : 0;
+            WTQ_TEST_CHECK_EQ_SIZE(r.app.selected_len, want_len);
+        }
+        rig_down(&r);
+    }
+    *fp += failures;
+}
+
 /* malformed request section -> H3_MESSAGE_ERROR */
 /* A malformed request no longer kills the connection: see
  * test_server_malformed_contained for the stream-error behavior. The
@@ -3081,18 +3168,21 @@ static void test_config_validation(int *fp)
     rig_t s;
     rig_up(&s, WTQ_PERSPECTIVE_SERVER, fp);
     {
-        wtq_server_path_cfg_t path = { NULL, NULL, 0, false, 0, NULL, 0 };
+        wtq_server_path_cfg_t path = { NULL, NULL, 0, false, 0, NULL, 0,
+                                       false };
         WTQ_TEST_CHECK(wtq_conn_server_set_paths(s.conn, &path, 1) ==
                        WTQ_ERR_INVALID_ARG);
     }
     {
-        wtq_server_path_cfg_t path = { "/x", NULL, 2, false, 0, NULL, 0 };
+        wtq_server_path_cfg_t path = { "/x", NULL, 2, false, 0, NULL, 0,
+                                       false };
         WTQ_TEST_CHECK(wtq_conn_server_set_paths(s.conn, &path, 1) ==
                        WTQ_ERR_INVALID_ARG);
     }
     {
         static const char *const holey[] = { "moqt-18", NULL };
-        wtq_server_path_cfg_t path = { "/x", holey, 2, false, 0, NULL, 0 };
+        wtq_server_path_cfg_t path = { "/x", holey, 2, false, 0, NULL, 0,
+                                       false };
         WTQ_TEST_CHECK(wtq_conn_server_set_paths(s.conn, &path, 1) ==
                        WTQ_ERR_INVALID_ARG);
     }
@@ -3102,7 +3192,7 @@ static void test_config_validation(int *fp)
         static const char *const one[] = { "moqt-18" };
         wtq_server_path_cfg_t path = { "/x", one,
                                        WTQ_CONN_MAX_OFFERED + 1, false,
-                                       0, NULL, 0 };
+                                       0, NULL, 0, false };
         WTQ_TEST_CHECK(wtq_conn_server_set_paths(s.conn, &path, 1) ==
                        WTQ_ERR_TOO_LARGE);
     }
@@ -3146,7 +3236,8 @@ static wtq_result_t server_policy_rc(const char *proto)
     const char *const supported[] = { proto };
 
     rig_up(&r, WTQ_PERSPECTIVE_SERVER, &fp);
-    wtq_server_path_cfg_t path = { "/moq", supported, 1, true, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", supported, 1, true, 0, NULL, 0,
+                                   false };
     wtq_result_t rc = wtq_conn_server_set_paths(r.conn, &path, 1);
     rig_down(&r);
     return rc;
@@ -3237,7 +3328,8 @@ static void server_selects(const char *proto, size_t n, int *fp)
     const char *const offer[] = { proto };
 
     rig_up(&r, WTQ_PERSPECTIVE_SERVER, fp);
-    wtq_server_path_cfg_t path = { "/moq", supported, 1, true, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", supported, 1, true, 0, NULL, 0,
+                                   false };
     WTQ_TEST_CHECK_EQ_INT(wtq_conn_server_set_paths(r.conn, &path, 1),
                           WTQ_OK);
     deliver_peer_settings(&r, fp);
@@ -3600,7 +3692,8 @@ static void server_d02_up(rig_t *r, int *fp)
     int failures = 0;
     rig_up_profiles(r, WTQ_PERSPECTIVE_SERVER,
                     WTQ_H3_WT_PROFILES_D02_RFC9297_COMPAT, fp);
-    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, false, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", SUPPORTED, 2, false, 0, NULL, 0,
+                                   false };
     path.origin_policy = WTQ_ORIGIN_POLICY_ALLOW_ANY_NON_OPAQUE;
     WTQ_TEST_CHECK(wtq_conn_server_set_paths(r->conn, &path, 1) == WTQ_OK);
     *fp += failures;
@@ -3614,7 +3707,7 @@ static void server_d02_up_policy(rig_t *r, uint32_t policy,
     rig_up_profiles(r, WTQ_PERSPECTIVE_SERVER,
                     WTQ_H3_WT_PROFILES_D02_RFC9297_COMPAT, fp);
     wtq_server_path_cfg_t path = {
-        "/moq", SUPPORTED, 2, false, policy, origins, count,
+        "/moq", SUPPORTED, 2, false, policy, origins, count, false,
     };
     WTQ_TEST_CHECK(wtq_conn_server_set_paths(r->conn, &path, 1) == WTQ_OK);
     *fp += failures;
@@ -4276,26 +4369,27 @@ static void test_origin_policy_validation_and_capacity(int *fp)
         rig_up(&r, WTQ_PERSPECTIVE_SERVER, fp);
         wtq_server_path_cfg_t exact[2] = {
             { "/a", SUPPORTED, 2, false, WTQ_ORIGIN_POLICY_ALLOWLIST,
-              exact_path, 2 },
+              exact_path, 2, false },
             { "/b", SUPPORTED, 2, false, WTQ_ORIGIN_POLICY_ALLOWLIST,
-              exact_path, 2 },
+              exact_path, 2, false },
         };
         WTQ_TEST_CHECK_EQ_INT(wtq_conn_server_set_paths(r.conn, exact, 2),
                               WTQ_OK);
 
         wtq_server_path_cfg_t old = {
             "/old", SUPPORTED, 2, false, WTQ_ORIGIN_POLICY_UNSET, NULL, 0,
+            false,
         };
         WTQ_TEST_CHECK_EQ_INT(wtq_conn_server_set_paths(r.conn, &old, 1),
                               WTQ_OK);
         static const char *const tiny[] = { "https://x" };
         wtq_server_path_cfg_t over[3] = {
             { "/a", SUPPORTED, 2, false, WTQ_ORIGIN_POLICY_ALLOWLIST,
-              exact_path, 2 },
+              exact_path, 2, false },
             { "/b", SUPPORTED, 2, false, WTQ_ORIGIN_POLICY_ALLOWLIST,
-              exact_path, 2 },
+              exact_path, 2, false },
             { "/c", SUPPORTED, 2, false, WTQ_ORIGIN_POLICY_ALLOWLIST,
-              tiny, 1 },
+              tiny, 1, false },
         };
         WTQ_TEST_CHECK_EQ_INT(wtq_conn_server_set_paths(r.conn, over, 3),
                               WTQ_ERR_TOO_LARGE);
@@ -4348,6 +4442,7 @@ static void test_origin_policy_validation_and_capacity(int *fp)
                         WTQ_H3_WT_PROFILES_D02_RFC9297_COMPAT, fp);
         wtq_server_path_cfg_t path = {
             "/moq", SUPPORTED, 2, false, WTQ_ORIGIN_POLICY_UNSET, NULL, 0,
+            false,
         };
         WTQ_TEST_CHECK_EQ_INT(wtq_conn_server_set_paths(r.conn, &path, 1),
                               WTQ_ERR_INVALID_ARG);
@@ -4616,6 +4711,7 @@ int main(void)
     test_trailers_on_dead_stream(&failures);
     test_server_unknown_path(&failures);
     test_server_no_overlap(&failures);
+    test_server_without_offer(&failures);
     test_server_second_connect(&failures);
     test_request_reset_before_establish(&failures);
     test_profile_latch(&failures);

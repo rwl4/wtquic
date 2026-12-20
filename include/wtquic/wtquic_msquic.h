@@ -376,6 +376,11 @@ typedef struct wtq_msquic_listener_cfg {
     /* v5 (struct_size-gated): byte stride between elements of paths.
      *
      * Leave zero in a current-size config to use sizeof(wtq_serve_config_t).
+     * Zero reads the first element's struct_size: one that declares no more
+     * than the layout through allowed_origin_count selects that layout's
+     * size, so an array built before accept_without_offer keeps its stride.
+     * A current array whose first element deliberately declares a smaller
+     * size needs an explicit stride.
      * If this field is absent, the listener uses the frozen pre-Origin v1
      * stride so an already-compiled caller's multi-path array remains ABI
      * safe. A non-zero value is useful only to describe a deliberately sized

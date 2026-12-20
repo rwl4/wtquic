@@ -591,9 +591,19 @@ typedef enum wtq_origin_policy_mode {
  * origin or "null". Limits are 8 entries and 512 copied bytes per path,
  * 320 bytes per entry, and 1024 copied bytes across the connection.
  *
+ * A request whose CONNECT carries no WT-Available-Protocols offers nothing to
+ * select from. With require_subprotocol it is refused (400) like an offer
+ * with no overlap, unless accept_without_offer is set: then it is accepted
+ * with no subprotocol selected (the 2xx carries no WT-Protocol, and the
+ * session's subprotocol is empty). An offer with no overlap is refused either
+ * way. Without require_subprotocol every request is accepted, selected or not.
+ *
  * ABI: the frozen v1 prefix ends at require_subprotocol. The reserved field
  * occupies v1 tail padding so origin_policy begins at or after sizeof(v1).
- * Older and zero-initialized callers therefore behave as UNSET.
+ * Older and zero-initialized callers therefore behave as UNSET. The v3 tail,
+ * accept_without_offer, begins at the v2 sizeof (the end of
+ * allowed_origin_count); an older or zero-initialized caller leaves it
+ * false.
  */
 typedef struct wtq_serve_config {
     uint32_t struct_size;
@@ -606,10 +616,13 @@ typedef struct wtq_serve_config {
     uint32_t origin_policy;           /* wtq_origin_policy_mode_t */
     const char *const *allowed_origins;
     size_t allowed_origin_count;
+    /* ---- v3 tail (begins at the v2 sizeof) ---- */
+    bool accept_without_offer;        /* with require_subprotocol: accept a
+                                         request that offers nothing */
 } wtq_serve_config_t;
 
 #define WTQ_SERVE_CONFIG_INIT \
-    { (uint32_t)sizeof(wtq_serve_config_t), 0, 0, 0, 0, 0, 0, 0, 0 }
+    { (uint32_t)sizeof(wtq_serve_config_t), 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 
 WTQ_API void wtq_serve_config_init(wtq_serve_config_t *cfg);
 WTQ_API void wtq_serve_config_init_ex(wtq_serve_config_t *cfg,

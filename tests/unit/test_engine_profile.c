@@ -47,7 +47,8 @@ static int run_pair(uint64_t seed, int c_prof, int s_prof, wtq_simpair_t *sp)
     int failures = 0;
 
     WTQ_TEST_CHECK(wtq_simpair_create_profiles(sp, seed, c_prof, s_prof) == 0);
-    wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0,
+                                   false };
     WTQ_TEST_CHECK(wtq_simpair_server_paths(sp, &path, 1) == WTQ_OK);
     /* The client re-states its requested profile here; it must match the
      * profile it was configured with so the CONNECT token matches its
@@ -71,7 +72,8 @@ static int run_multi(uint64_t seed, wtq_h3_wt_profile_set_t server_set,
 
     WTQ_TEST_CHECK(wtq_simpair_create_profile_set(sp, seed, c_prof,
                                                   server_set) == 0);
-    wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0,
+                                   false };
     WTQ_TEST_CHECK(wtq_simpair_server_paths(sp, &path, 1) == WTQ_OK);
     wtq_client_connect_cfg_t ccfg = {
         "example.com", "/moq", NULL, PROF_OFFER, 2, true, c_prof,
@@ -339,7 +341,8 @@ static int run_pair_d02(uint64_t seed, int c_prof,
     int failures = 0;
     WTQ_TEST_CHECK(wtq_simpair_create_profile_set(sp, seed, c_prof,
                                                   server_set) == 0);
-    wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0 };
+    wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0,
+                                   false };
     configure_d02_origin_policy(&path, server_set);
     WTQ_TEST_CHECK(wtq_simpair_server_paths(sp, &path, 1) == WTQ_OK);
     wtq_client_connect_cfg_t ccfg = {
@@ -439,7 +442,8 @@ static void test_d02_client_origin_preflight_zero_effect(int *fp)
         WTQ_TEST_CHECK(wtq_simpair_create_profile_set(
             &sp, 0xD02D + i, D02,
             WTQ_H3_WT_PROFILES_D02_RFC9297_COMPAT) == 0);
-        wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0 };
+        wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0,
+                                       false };
         configure_d02_origin_policy(
             &path, WTQ_H3_WT_PROFILES_D02_RFC9297_COMPAT);
         WTQ_TEST_CHECK(wtq_simpair_server_paths(&sp, &path, 1) == WTQ_OK);
@@ -473,7 +477,8 @@ static void test_d02_client_origin_preflight_zero_effect(int *fp)
         WTQ_TEST_CHECK(wtq_simpair_create_profile_set(
             &sp, 0xD02CC, (int)WTQ_H3_WT_PROFILE_CURRENT,
             WTQ_H3_WT_PROFILES_CURRENT) == 0);
-        wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0 };
+        wtq_server_path_cfg_t path = { "/moq", PROF_SUPPORTED, 2, true, 0, NULL, 0,
+                                       false };
         WTQ_TEST_CHECK(wtq_simpair_server_paths(&sp, &path, 1) == WTQ_OK);
         wtq_client_connect_cfg_t d02req = {
             "example.com", "/moq", D02_ORIGIN, PROF_OFFER, 2, true, D02,
@@ -558,7 +563,7 @@ static void test_d02_client_origin_valid_forms_and_limit(int *fp)
             WTQ_H3_WT_PROFILES_D02_RFC9297_COMPAT) == 0);
         wtq_server_path_cfg_t path = {
             "/moq", PROF_SUPPORTED, 2, true,
-            WTQ_ORIGIN_POLICY_ALLOW_ANY_NON_OPAQUE, NULL, 0,
+            WTQ_ORIGIN_POLICY_ALLOW_ANY_NON_OPAQUE, NULL, 0, false,
         };
         WTQ_TEST_CHECK(wtq_simpair_server_paths(&sp, &path, 1) == WTQ_OK);
         wtq_client_connect_cfg_t bad = {

@@ -193,6 +193,7 @@ struct wtq_conn {
         wtq_sf_str_t protos[WTQ_CONN_MAX_OFFERED];
         size_t proto_count;
         bool require;
+        bool accept_without_offer;
         uint32_t origin_policy;
         wtq_sf_str_t origins[WTQ_CONN_MAX_ORIGINS];
         size_t origin_count;
@@ -2425,7 +2426,11 @@ static void server_request_done(wtq_conn_t *conn, struct wtq_estream *es)
         }
     }
 
-    /* Subprotocol selection: first client-offered supported one. */
+    /* Subprotocol selection: first client-offered supported one. A request
+     * that offers nothing (no WT-Available-Protocols; an empty List is the
+     * same as an absent one, RFC 8941 s3.1) has nothing to select from: a
+     * path that requires a subprotocol refuses it unless the path accepts
+     * such a request, unselected. */
     const wtq_sf_str_t *selected = NULL;
     size_t idx = 0;
     if (offered_count > 0 &&
@@ -2434,7 +2439,8 @@ static void server_request_done(wtq_conn_t *conn, struct wtq_estream *es)
                                     conn->paths[p].proto_count, &idx) ==
             WTQ_CONNECT_OK)
         selected = &offered[idx];
-    if (conn->paths[p].require && selected == NULL) {
+    if (conn->paths[p].require && selected == NULL &&
+        !(offered_count == 0 && conn->paths[p].accept_without_offer)) {
         server_send_response(conn, es->ds, 400, NULL);
         es->request_dead = true;
         return;
@@ -3001,6 +3007,7 @@ wtq_result_t wtq_conn_server_set_paths(wtq_conn_t *conn,
         memcpy(conn->paths[i].path, paths[i].path, plen);
         conn->paths[i].path_len = plen;
         conn->paths[i].require = paths[i].require_protocol;
+        conn->paths[i].accept_without_offer = paths[i].accept_without_offer;
         size_t buf_off = 0;
         for (size_t j = 0; j < paths[i].protocol_count; j++) {
             size_t sl = strlen(paths[i].protocols[j]);

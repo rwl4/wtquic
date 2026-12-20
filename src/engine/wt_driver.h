@@ -706,7 +706,8 @@ wtq_result_t wtq_conn_client_connect(wtq_conn_t *conn,
  * Server: the accept policy for incoming CONNECTs (copied; call before
  * the request arrives). Exact path match; the response selects the
  * first client-offered protocol present in the path's list;
- * require_protocol rejects (400) when there is no overlap. Unknown
+ * require_protocol rejects (400) when there is no overlap, and when the
+ * request offers nothing unless accept_without_offer is set. Unknown
  * paths get a 404. One WT session per connection: a second valid
  * CONNECT is reset/stopped with H3_REQUEST_REJECTED and never becomes
  * a session.
@@ -719,6 +720,8 @@ typedef struct wtq_server_path_cfg {
     uint32_t origin_policy;
     const char *const *allowed_origins;
     size_t allowed_origin_count;
+    bool accept_without_offer;  /* require_protocol: a request without an
+                                   offer is still accepted, unselected */
 } wtq_server_path_cfg_t;
 
 wtq_result_t wtq_conn_server_set_paths(wtq_conn_t *conn,

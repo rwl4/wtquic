@@ -1,5 +1,23 @@
 # Compatibility note
 
+## Serving a request without an offer (unreleased)
+
+`wtq_serve_config_t` appends `accept_without_offer` at the size of the layout
+through `allowed_origin_count`. It matters only with `require_subprotocol`: a
+CONNECT that carries no `WT-Available-Protocols` (or an empty one) is then
+accepted with no subprotocol selected. The 2xx carries no `WT-Protocol`, and
+`wtq_session_subprotocol` is empty on both sides. An offer that names nothing
+the path supports is still refused with 400. Absent, or false, keeps the
+previous behavior: such a request is refused with 400 like an offer with no
+overlap.
+
+The MsQuic listener's zero `path_stride` means the caller's current element
+size. It now reads the first element's `struct_size`: one at or below the
+size of the layout through `allowed_origin_count` selects that size. A
+multi-path array from a binary built before this field therefore keeps its
+stride. A current array whose first element deliberately declares a smaller
+size needs an explicit `path_stride`.
+
 ## Environment keepalive (unreleased)
 
 `wtq_msquic_env_cfg_t` appends `keep_alive_interval_ms` (milliseconds) after a

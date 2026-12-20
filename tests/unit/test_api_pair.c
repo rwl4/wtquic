@@ -1183,6 +1183,53 @@ static int scenario_authoritative_set_ignores_singular(uint64_t seed, int *fp)
     return 0;
 }
 
+/* A client that offers nothing, against a path that requires a
+ * subprotocol: refused (400) unless the path accepts it unselected. The
+ * accept_without_offer tail is honoured only when the declared size covers
+ * it; a declaration that ends at the older layout's size reads it as false,
+ * whatever byte follows. */
+static int scenario_without_offer(uint64_t seed, size_t declared,
+                                  bool accept, bool want_ok, int *fp)
+{
+    int failures = 0;
+    static side_t c;
+    static side_t s;
+
+    if (side_up(&c, 'c', true, fp) != 0 || side_up(&s, 's', false, fp) != 0)
+        return 1;
+
+    wtq_serve_config_t path;
+    wtq_serve_config_init(&path);
+    path.path = "/app";
+    path.subprotocols = OFFER;
+    path.subprotocol_count = 1;
+    path.require_subprotocol = true;
+    path.accept_without_offer = accept;
+    path.struct_size = (uint32_t)declared;
+    WTQ_TEST_CHECK(wtq_api_session_serve(s.s, &path, 1) == WTQ_OK);
+
+    wtq_connect_config_t cc;
+    wtq_connect_config_init(&cc);
+    cc.authority = "example.com";
+    cc.path = "/app";
+    WTQ_TEST_CHECK(wtq_api_session_connect(c.s, &cc) == WTQ_OK);
+    pump(seed, &c, &s);
+
+    WTQ_TEST_CHECK_EQ_INT(c.established, want_ok ? 1 : 0);
+    WTQ_TEST_CHECK_EQ_INT(s.established, want_ok ? 1 : 0);
+    if (want_ok) {
+        WTQ_TEST_CHECK_EQ_SIZE(wtq_session_subprotocol(c.s).len, 0);
+        WTQ_TEST_CHECK_EQ_SIZE(wtq_session_subprotocol(s.s).len, 0);
+    } else {
+        WTQ_TEST_CHECK_EQ_INT(c.refused_status, 400);
+    }
+
+    wtq_session_release(c.s);
+    wtq_session_release(s.s);
+    *fp += failures;
+    return 0;
+}
+
 static void metadata_error(wtq_session_t *s, uint32_t size,
                            wtq_result_t expected, int *fp)
 {
@@ -1351,6 +1398,12 @@ int main(void)
         (int)WTQ_WEBTRANSPORT_PROFILE_H3_DRAFT_13_14_COMPAT, &failures);
     (void)scenario_authoritative_set_ignores_singular(0xBADF00D, &failures);
     (void)scenario_profile_query_states(0x5747E5, &failures);
+    (void)scenario_without_offer(0x0FFE0, sizeof(wtq_serve_config_t), true,
+                                 true, &failures);
+    (void)scenario_without_offer(0x0FFE1, sizeof(wtq_serve_config_t), false,
+                                 false, &failures);
+    (void)scenario_without_offer(0x0FFE2, sizeof(wtq_serve_config_v2_t),
+                                 true, false, &failures);
 
     if (failures > 0) {
         fprintf(stderr, "FAILED: test_api_pair (%d)\n", failures);

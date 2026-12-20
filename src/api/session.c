@@ -327,6 +327,12 @@ _Static_assert(offsetof(wtq_serve_config_t, require_subprotocol) ==
 _Static_assert(offsetof(wtq_serve_config_t, origin_policy) >=
                    sizeof(wtq_serve_config_v1_t),
                "serve v2 tail must follow frozen v1");
+_Static_assert(offsetof(wtq_serve_config_t, allowed_origin_count) ==
+                   offsetof(wtq_serve_config_v2_t, allowed_origin_count),
+               "serve allowed_origin_count offset frozen");
+_Static_assert(offsetof(wtq_serve_config_t, accept_without_offer) ==
+                   sizeof(wtq_serve_config_v2_t),
+               "serve v3 tail begins at the v2 sizeof");
 
 /* Copy a struct_size-prefixed struct into a full-size zeroed local:
  * fields past the caller's (older) size read as zero/NULL. */
@@ -1303,6 +1309,10 @@ static wtq_result_t session_serve_sized(wtq_session_t *s,
             p.allowed_origins = NULL;
             p.allowed_origin_count = 0;
         }
+        if (!wtq_cfg_has(declared_size,
+                         offsetof(wtq_serve_config_t, accept_without_offer),
+                         sizeof(p.accept_without_offer)))
+            p.accept_without_offer = false;
         ecfg[i].path = p.path;
         ecfg[i].protocols = p.subprotocols;
         ecfg[i].protocol_count = p.subprotocol_count;
@@ -1310,6 +1320,7 @@ static wtq_result_t session_serve_sized(wtq_session_t *s,
         ecfg[i].origin_policy = p.origin_policy;
         ecfg[i].allowed_origins = p.allowed_origins;
         ecfg[i].allowed_origin_count = p.allowed_origin_count;
+        ecfg[i].accept_without_offer = p.accept_without_offer;
     }
     session_enter(s);
     wtq_result_t rc = wtq_conn_server_set_paths(s->conn, ecfg, count);

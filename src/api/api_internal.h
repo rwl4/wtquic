@@ -42,6 +42,21 @@ typedef struct wtq_serve_config_v1 {
     bool require_subprotocol;
 } wtq_serve_config_v1_t;
 
+/* Frozen element layout through allowed_origin_count (the Origin tail). A
+ * binary built against it passes arrays at this stride, which a zero
+ * listener path_stride must keep honouring after wtq_serve_config_t grows. */
+typedef struct wtq_serve_config_v2 {
+    uint32_t struct_size;
+    const char *path;
+    const char *const *subprotocols;
+    size_t subprotocol_count;
+    bool require_subprotocol;
+    uint32_t _reserved_v1_tail;
+    uint32_t origin_policy;
+    const char *const *allowed_origins;
+    size_t allowed_origin_count;
+} wtq_serve_config_v2_t;
+
 /*
  * struct_size-gated field presence: true only when the WHOLE field lies
  * within the caller's declared struct_size. A size landing mid-field must be

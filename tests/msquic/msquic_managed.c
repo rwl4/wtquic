@@ -910,6 +910,121 @@ static int test_listener_current_path_stride(void)
     return failures;
 }
 
+/* accept_without_offer is copied per element. An array built before that
+ * tail (elements stamped and packed at the layout through
+ * allowed_origin_count) keeps that stride under a zero path_stride. */
+static int test_listener_accept_without_offer(void)
+{
+    int failures = 0;
+    struct wtq_msquic_env env;
+    QUIC_API_TABLE api;
+    abi_env_init(&env, &api);
+
+    static const char *const protos[] = { "wtq-test" };
+    wtq_serve_config_t serve[2] = {
+        WTQ_SERVE_CONFIG_INIT, WTQ_SERVE_CONFIG_INIT,
+    };
+    serve[0].path = "/plain";
+    serve[0].subprotocols = protos;
+    serve[0].subprotocol_count = 1;
+    serve[0].require_subprotocol = true;
+    serve[1].path = "/no-offer";
+    serve[1].subprotocols = protos;
+    serve[1].subprotocol_count = 1;
+    serve[1].require_subprotocol = true;
+    serve[1].accept_without_offer = true;
+
+    wtq_session_events_t ev;
+    wtq_session_events_init(&ev);
+    wtq_msquic_listener_cfg_t cfg = WTQ_MSQUIC_LISTENER_CFG_INIT;
+    cfg.bind_address = "127.0.0.1";
+    cfg.cert_file = "cert.pem";
+    cfg.key_file = "key.pem";
+    cfg.paths = serve;
+    cfg.path_count = 2;
+    cfg.events = &ev;
+
+    wtq_msquic_listener_t *l = NULL;
+    WTQ_TEST_CHECK_EQ_INT(wtq_msquic_listener_start(&env, &cfg, &l), WTQ_OK);
+    WTQ_TEST_CHECK(l != NULL);
+    if (l != NULL) {
+        WTQ_TEST_CHECK(strcmp(l->paths[1].path, "/no-offer") == 0);
+        WTQ_TEST_CHECK(l->paths[0].require && l->paths[1].require);
+        WTQ_TEST_CHECK(!l->paths[0].accept_without_offer);
+        WTQ_TEST_CHECK(l->paths[1].accept_without_offer);
+        wtq_msquic_listener_stop(l);
+    }
+
+    /* The older element layout: two packed v2 elements, zero stride. */
+    wtq_serve_config_v2_t old[2];
+    memset(old, 0, sizeof(old));
+    for (size_t i = 0; i < 2; i++) {
+        old[i].struct_size = (uint32_t)sizeof(old[i]);
+        old[i].subprotocols = protos;
+        old[i].subprotocol_count = 1;
+        old[i].require_subprotocol = true;
+    }
+    old[0].path = "/old-a";
+    old[1].path = "/old-b";
+    cfg.paths = (const wtq_serve_config_t *)(const void *)old;
+    WTQ_TEST_CHECK_EQ_SIZE(cfg.path_stride, 0);
+    l = NULL;
+    WTQ_TEST_CHECK_EQ_INT(wtq_msquic_listener_start(&env, &cfg, &l), WTQ_OK);
+    WTQ_TEST_CHECK(l != NULL);
+    if (l != NULL) {
+        WTQ_TEST_CHECK_EQ_SIZE(l->path_count, 2);
+        WTQ_TEST_CHECK(strcmp(l->paths[0].path, "/old-a") == 0);
+        WTQ_TEST_CHECK(strcmp(l->paths[1].path, "/old-b") == 0);
+        WTQ_TEST_CHECK(!l->paths[0].accept_without_offer);
+        WTQ_TEST_CHECK(!l->paths[1].accept_without_offer);
+        wtq_msquic_listener_stop(l);
+    }
+
+    abi_env_destroy(&env);
+    return failures;
+}
+
+/* An empty path table is rejected without reading past it, even when its
+ * pointer is non-NULL and the zero path_stride would otherwise look at the
+ * first element's struct_size. The one-byte table cannot hold that field. */
+static int test_listener_empty_path_table(void)
+{
+    int failures = 0;
+    struct wtq_msquic_env env;
+    QUIC_API_TABLE api;
+    abi_env_init(&env, &api);
+
+    unsigned char *one = malloc(1);
+    WTQ_TEST_CHECK(one != NULL);
+    wtq_session_events_t ev;
+    wtq_session_events_init(&ev);
+    wtq_msquic_listener_cfg_t cfg = WTQ_MSQUIC_LISTENER_CFG_INIT;
+    cfg.bind_address = "127.0.0.1";
+    cfg.cert_file = "cert.pem";
+    cfg.key_file = "key.pem";
+    cfg.path_count = 0;
+    cfg.events = &ev;
+    WTQ_TEST_CHECK_EQ_SIZE(cfg.path_stride, 0);
+    if (one != NULL) {
+        one[0] = 0xff;
+        cfg.paths = (const wtq_serve_config_t *)(const void *)one;
+        wtq_msquic_listener_t *l = NULL;
+        WTQ_TEST_CHECK_EQ_INT(wtq_msquic_listener_start(&env, &cfg, &l),
+                              WTQ_ERR_INVALID_ARG);
+        WTQ_TEST_CHECK(l == NULL);
+    }
+
+    cfg.paths = NULL;
+    wtq_msquic_listener_t *l = NULL;
+    WTQ_TEST_CHECK_EQ_INT(wtq_msquic_listener_start(&env, &cfg, &l),
+                          WTQ_ERR_INVALID_ARG);
+    WTQ_TEST_CHECK(l == NULL);
+
+    free(one);
+    abi_env_destroy(&env);
+    return failures;
+}
+
 /* A listener size ending inside path_stride treats the field as absent. The
  * poisoned fragment must never become an enormous stride. */
 static int test_listener_partial_path_stride(void)
@@ -1965,6 +2080,8 @@ int main(void)
     failures += test_abi_listener_exact_v1();
     failures += test_listener_current_path_stride();
     failures += test_listener_partial_path_stride();
+    failures += test_listener_accept_without_offer();
+    failures += test_listener_empty_path_table();
     failures += test_abi_listener_partial_pair();
     failures += test_abi_listener_partial_quiesce();
     failures += test_abi_listener_oversized();
