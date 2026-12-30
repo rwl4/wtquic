@@ -441,9 +441,9 @@ typedef enum wtq_webtransport_profile {
     /*
      * draft-02 WebTransport signaling and the 8-bit outbound stream-error
      * contract, carried over RFC 9297 datagrams. Live interoperability is
-     * proven against exact Google Chrome 152.0.7977.66; Firefox 155 is
-     * source-coherent only, with no live exact-binary row yet, and no
-     * Safari claim is made. Deliberately NOT byte-faithful draft-02/-05:
+     * proven against exact Google Chrome 152.0.7977.66 and 159.0.8154.113
+     * and Firefox 160.0; no Safari claim is made. Deliberately NOT
+     * byte-faithful draft-02/-05:
      * the legacy datagram codepoint 0xffd277 is never EMITTED, and an
      * incoming 0xffd277 may be observed as an unknown/ignored setting but
      * never counts as D02 support. No datagram context/registration is

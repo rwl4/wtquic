@@ -1440,7 +1440,9 @@ static void control_bytes(wtq_conn_t *conn, struct wtq_estream *es,
 }
 
 /* RFC 9204 s3.2.3 forbids encoder instructions when maximum capacity is zero.
- * Reject them with the encoder-stream error as this receiver's policy.
+ * Reject them with the encoder-stream error, except a Set Dynamic Table
+ * Capacity to zero (s4.3.1): it is within the limit and changes nothing, and
+ * Chrome sends one before its first request.
  * Our encoder never inserts/references dynamic entries,
  * so decoder acknowledgments/increments are errors; cancellations are
  * harmless but their prefixed integer must be parsed across deliveries. */
@@ -1449,6 +1451,8 @@ static void qpack_bytes(wtq_conn_t *conn, struct wtq_estream *es,
 {
     for (size_t i = 0; i < len; i++) {
         if (es->qpack_type == 0x02) {
+            if (data[i] == 0x20)   /* 001 + a 5-bit prefix holding 0 */
+                continue;
             conn_fatal(conn, WTQ_QPACK_ENCODER_STREAM_ERROR);
             return;
         }

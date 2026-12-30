@@ -61,7 +61,7 @@ settings:
 | outbound stream error codes | full 32 bit | full 32 bit | 0..255 |
 | inbound stream error codes | full 32 bit | full 32 bit | full 32 bit |
 | datagrams | RFC 9297 (0x33) | RFC 9297 (0x33) | RFC 9297 (0x33); legacy 0xffd277 is not implemented |
-| interop evidence | wtquic self-loopback | proxygen/moxygen, picoquic h3zero | exact Chrome 152.0.7977.66 live; Firefox 155 source-coherent only; no Safari claim |
+| interop evidence | wtquic self-loopback | proxygen/moxygen, picoquic h3zero | exact Chrome 152.0.7977.66 and 159.0.8154.113, and Firefox 160.0, live; no Safari claim |
 
 Selection happens once, from the peer's settings, by explicit
 newest-first precedence, and before the extended CONNECT is processed.
@@ -101,8 +101,7 @@ decoded and ignored as an unknown setting and never counts as D02 support.
 A peer offering only `0xffd277`, without `0x33`, therefore does not select
 this profile. No datagram context/registration is implemented, and D07
 `0xc671706a` is not supported. Evidence status: **proven against exact Google Chrome
-152.0.7977.66**; Firefox 155 is source-coherent but has **no exact-binary live
-row yet**; **no Safari claim**. Profile selection is from peer SETTINGS only,
+152.0.7977.66 and 159.0.8154.113, and Firefox 160.0**; **no Safari claim**. Profile selection is from peer SETTINGS only,
 with an explicit Origin requirement and **no heuristic fallback**. Every path
 on a D02-capable listener must configure an Origin policy; there is no
 allow-everything default. `ALLOWLIST` is exact and case-sensitive, while the

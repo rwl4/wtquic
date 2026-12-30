@@ -331,10 +331,11 @@ machinery is implemented.
 
 Evidence status:
 
-- **Google Chrome 152.0.7977.66 — live interoperability proven** against
-  this profile.
-- **Firefox 155 — source coherence only.** There is no live
-  exact-binary row yet.
+- **Google Chrome 152.0.7977.66 and 159.0.8154.113 — live interoperability
+  proven** against this profile. Chrome 159 sends a QPACK Set Dynamic Table
+  Capacity of zero although the capacity it was given is zero (RFC 9204
+  s3.2.3 forbids that); wtquic accepts it, and no other encoder instruction.
+- **Firefox 160.0 — live interoperability proven** against this profile.
 - **Safari — no claim.** Any such claim needs a capture of what Safari
   actually emits, which has not been taken.
 
